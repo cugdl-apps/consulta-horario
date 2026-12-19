@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="es" ng-app="HorarioApp">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Consulta de Horario preliminar 2027A | CUGDL</title>
+    <link rel="shortcut icon" href="cugdl.jpg">
+
+    <!-- Librerías -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+
+    <style>
+        html, body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        /* Permitir escritura normal únicamente en el campo de código */
+        #input-codigo {
+            -webkit-user-select: text;
+            -moz-user-select: text;
+            -ms-user-select: text;
+            user-select: text;
+            -webkit-touch-callout: default;
+        }
+
+        /* Bloqueo total al intentar imprimir o guardar como PDF */
+        #aviso-impresion {
+            display: none;
+        }
+        @media print {
+            body > *:not(#aviso-impresion) {
+                display: none !important;
+                visibility: hidden !important;
+            }
+            #aviso-impresion {
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                height: 100vh;
+                text-align: center;
+                font-size: 20px;
+                font-weight: 700;
+                color: #991b1b;
+                padding: 40px;
+            }
+        }
+
+        /* Contenedor responsivo con scroll suave */
+        .tabla-scroll {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* Columna de horario fija en pantallas pequeñas */
+        .col-horario-fija {
+            position: sticky;
+            left: 0;
+            z-index: 10;
+            background-color: #f8f9fa;
+            box-shadow: 1px 0 0 #e5e7eb;
+        }
+
+        /* Marca de agua diagonal persistente */
+        .capa-marca-agua {
+            position: absolute;
+            inset: 0;
+            z-index: 25;
+            pointer-events: none;
+            background-repeat: repeat;
+            background-size: 380px 210px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='210' viewBox='0 0 380 210'%3E%3Cg transform='rotate(-24 190 105)'%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' dominant-baseline='middle' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='700' letter-spacing='1.1' fill='%23991b1b' fill-opacity='0.11'%3EHORARIO PRELIMINAR PARA EL CALENDARIO 2027A%3C/text%3E%3C/g%3E%3C/svg%3E");
+        }
+
+        /* Bloqueo instantáneo síncrono del contenido */
+        body.pantalla-bloqueada #contenido-app {
+            filter: blur(30px) !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            transition: none !important;
+        }
+
+        /* Cortina de bloqueo anti-capturas */
+        #cortina-privacidad {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background-color: #0f172a;
+            color: #ffffff;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+        }
+        body.pantalla-bloqueada #cortina-privacidad {
+            display: flex !important;
+        }
+
+        /* Aviso flotante de acción restringida (botón derecho / atajos) */
+        #aviso-restriccion {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-120px);
+            z-index: 10000;
+            background-color: #991b1b;
+            color: #ffffff;
+            padding: 12px 20px;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.28);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            max-width: 92vw;
+            font-size: 13px;
+            font-weight: 600;
+            opacity: 0;
+            pointer-events: none;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+        }
+        #aviso-restriccion.visible {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+        }
+
+        .celda-ocupada {
+            background-color: #fff5f5;
+        }
+
+        .celda-libre {
+            background-color: #eefbf0;
+        }
+    </style>
+</head>
+<body ng-controller="MainController" class="text-gray-800 flex flex-col min-h-screen">
+
+    <!-- MENSAJE EXCLUSIVO SI INTENTAN IMPRIMIR -->
+    <div id="aviso-impresion">
+        No es posible imprimir ni guardar este horario preliminar (Calendario 2027A | CUGDL).
+    </div>
+
+    <!-- AVISO FLOTANTE (CLIC DERECHO / COPIAR / ATAJOS BLOQUEADOS) -->
+    <div id="aviso-restriccion" role="alert" aria-live="assertive">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0 text-amber-300" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2.001A11.954 11.954 0 0110 1.944zM11 14a1 1 0 11-2 0 1 1 0 012 0zm0-7a1 1 0 10-2 0v3a1 1 0 102 0V7z" clip-rule="evenodd" />
+        </svg>
+        <span id="aviso-restriccion-texto">Acción no permitida en este portal.</span>
+    </div>
+
+    <!-- CORTINA -->
+    <div id="cortina-privacidad" onclick="window.__desbloquearPantalla()">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-14 w-14 text-amber-400 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <p class="text-lg font-bold tracking-wide uppercase">Captura de pantalla no permitida</p>
+        <p id="cortina-motivo" class="text-sm text-slate-300 mt-2 max-w-md">
+            No se permite tomar capturas de pantalla, usar herramientas de recorte ni copiar contenido de este horario preliminar 2027A.
+        </p>
+        <button type="button" class="mt-6 px-6 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold uppercase tracking-wider transition">
+            Tocar o hacer clic para volver
+        </button>
+    </div>
+
+    <!-- CONTENEDOR -->
+    <div id="contenido-app" class="flex flex-col min-h-screen">
+
+        <!-- ENCABEZADO INSTITUCIONAL -->
+        <header class="bg-white border-b shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3 sm:gap-4">
+                    <img src="CUGDL.png" alt="Logo CUGDL" class="h-10 sm:h-12 object-contain" draggable="false">
+                    <div class="border-l-2 border-gray-300 pl-3 sm:pl-4">
+                        <h1 class="text-base sm:text-lg font-bold text-gray-800 leading-tight">Consulta de Horario preliminar 2027A</h1>
+                        <p class="text-xs sm:text-sm text-gray-500">Centro Universitario de Guadalajara</p>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-grow max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 mt-2">
+
+            <!-- TARJETA DE CONSULTA -->
+            <div class="bg-white p-5 sm:p-6 rounded-xl shadow-sm border border-gray-200 mb-6 flex flex-col items-center">
+                <p class="text-sm text-gray-600 mb-4 text-center">
+                    Ingresa tu código de estudiante para consultar tu horario preliminar.
+                </p>
+
+                <div class="flex flex-col sm:flex-row gap-2.5 justify-center items-center w-full max-w-2xl">
+                    <input id="input-codigo"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="off"
+                           ng-model="codigoBusqueda"
+                           ng-change="limpiarCodigo()"
+                           ng-keyup="$event.keyCode === 13 && buscarAlumno()"
+                           placeholder="Código de Estudiante"
+                           class="w-full sm:w-64 border border-gray-300 rounded-lg p-2.5 text-center font-bold text-lg tracking-wider focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+
+                    <button type="button"
+                            ng-click="buscarAlumno()"
+                            ng-disabled="cargando || !codigoBusqueda"
+                            class="w-full sm:w-auto bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 px-7 rounded-lg shadow-sm transition-colors disabled:opacity-50">
+                        <span ng-show="!cargando">Consultar</span>
+                        <span ng-show="cargando">Consultando...</span>
+                    </button>
+
+                    <button type="button"
+                            ng-click="restablecerInterfaz()"
+                            class="w-full sm:w-auto bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-semibold py-2.5 px-5 rounded-lg transition-colors flex items-center justify-center gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Restablecer
+                    </button>
+                </div>
+
+                <!-- AVISO -->
+                <div ng-show="avisoRevision"
+                     class="w-full max-w-2xl mt-4 bg-slate-50 border border-slate-200 text-slate-700 px-4 py-3 rounded-lg text-sm flex items-center justify-center gap-2.5 text-center shadow-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-blue-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>{{ avisoRevision }}</span>
+                </div>
+
+                <!-- ERROR DE RED -->
+                <p class="text-red-600 text-sm font-semibold mt-3 text-center" ng-show="mensajeError">{{ mensajeError }}</p>
+
+                <!-- AVISO INSTITUCIONAL PERMANENTE -->
+                <div class="w-full max-w-3xl mt-5 bg-yellow-50 border-l-4 border-yellow-500 p-3.5 sm:p-4 rounded text-xs sm:text-sm text-gray-800 text-left shadow-sm">
+                    <p>
+                        <strong>Apreciable estudiante:</strong> este es tu horario preliminar para el calendario <strong>2027A</strong>.
+                        Tu horario oficial será cargado a <strong>LEO</strong>, plataforma que actualmente se encuentra en mantenimiento y actualización.
+                    </p>
+                </div>
+            </div>
+
+            <!-- ZONA DE RESULTADOS -->
+            <section ng-show="horarioGenerado" class="pb-6">
+
+                <!-- ALERTAS DE CRUCE DE HORARIO -->
+                <div ng-if="alertasCruces.length > 0" class="max-w-5xl mx-auto mb-4">
+                    <div ng-repeat="alerta in alertasCruces"
+                         class="bg-amber-50 border-l-4 border-amber-500 text-amber-900 p-3 rounded shadow-sm mb-2 font-medium text-xs sm:text-sm flex items-start gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-amber-600 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+                        </svg>
+                        <span>{{ alerta }}</span>
+                    </div>
+                </div>
+
+                <!-- TARJETA PRINCIPAL CON MARCA DE AGUA DIAGONAL -->
+                <div class="relative bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+
+                    <!-- MARCA DE AGUA DIAGONAL SUTIL -->
+                    <div class="capa-marca-agua" aria-hidden="true"></div>
+
+                    <!-- ENCABEZADO DEL ESTUDIANTE -->
+                    <div class="relative z-10 bg-white/90 border-b border-gray-200 px-4 py-3.5 flex flex-wrap items-end justify-between gap-4">
+                        <div>
+                            <p class="text-[11px] text-gray-500 uppercase font-bold tracking-wide">Estudiante</p>
+                            <p class="text-lg sm:text-xl font-black text-blue-900">{{ infoAlumno.CODIGO }}</p>
+                        </div>
+                        <div class="sm:text-right">
+                            <p class="text-[11px] text-gray-500 uppercase font-bold tracking-wide">Programa Educativo</p>
+                            <p class="text-sm font-bold text-gray-800">{{ infoAlumno.CARRERA }}</p>
+                        </div>
+                    </div>
+
+                    <!-- INDICADOR DE DESPLAZAMIENTO SOLO EN MÓVIL -->
+                    <div class="sm:hidden bg-gray-50 border-b border-gray-200 px-4 py-1.5 text-[11px] text-gray-500 flex items-center justify-between">
+                        <span>Desliza horizontalmente para ver todos los días</span>
+                        <span class="font-bold">→</span>
+                    </div>
+
+                    <!-- MATRIZ DE HORARIO -->
+                    <div class="tabla-scroll relative z-10">
+                        <table class="w-full min-w-[780px] text-center border-collapse">
+                            <thead>
+                                <tr class="bg-[#f8f9fa] text-gray-700 text-xs sm:text-sm border-b border-gray-200">
+                                    <th class="col-horario-fija p-3 border-r border-gray-200 font-bold w-32 sm:w-36">Horario</th>
+                                    <th ng-repeat="dia in diasSemana"
+                                        class="p-3 border-r last:border-r-0 border-gray-200 font-bold min-w-[125px]">
+                                        {{ dia.nombre }}
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr ng-repeat="bloque in bloquesHorarios"
+                                    class="border-b border-gray-200 last:border-b-0 text-xs sm:text-sm">
+                                    <td class="col-horario-fija p-3 border-r border-gray-200 font-mono font-bold text-gray-700 whitespace-nowrap text-xs sm:text-[13px]">
+                                        {{ bloque.texto }}
+                                    </td>
+
+                                    <td ng-repeat="dia in diasSemana"
+                                        class="p-2.5 border-r last:border-r-0 border-gray-200 align-middle"
+                                        ng-class="matrizHorario[bloque.texto][dia.clave].length > 0 ? 'celda-ocupada' : 'celda-libre'">
+
+                                        <!-- Celda Ocupada -->
+                                        <div ng-if="matrizHorario[bloque.texto][dia.clave].length > 0"
+                                             class="flex flex-col items-center justify-center gap-2">
+                                            <div ng-repeat="clase in matrizHorario[bloque.texto][dia.clave]"
+                                                 class="flex flex-col items-center w-full border-b border-red-200 last:border-b-0 pb-1.5 last:pb-0">
+                                                <span class="font-bold text-[12px] sm:text-[13px] text-[#991b1b] leading-snug">
+                                                    CRN: {{ clase.crn }}
+                                                </span>
+                                                <span class="text-[10px] sm:text-[11px] font-medium uppercase text-[#c53030] leading-tight mt-0.5 px-1">
+                                                    {{ clase.materia }}
+                                                </span>
+                                                <span class="mt-1 inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100/90 text-[#7f1d1d]">
+                                                    Aula: {{ clase.aula }}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Celda Libre -->
+                                        <div ng-if="!matrizHorario[bloque.texto][dia.clave] || matrizHorario[bloque.texto][dia.clave].length === 0"
+                                             class="text-[#16a34a] italic text-xs sm:text-[13px] py-2">
+                                            Libre
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- MATERIAS VIRTUALES / SIN HORARIO PRESENCIAL FIJO (SI EXISTEN) -->
+                    <div ng-if="materiasVirtuales.length > 0" class="relative z-10 border-t border-gray-200 bg-gray-50/80 px-4 py-3.5">
+                        <p class="text-xs font-bold uppercase tracking-wide text-gray-600 mb-2">
+                            Materias en modalidad virtual / sin horario presencial fijo
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <div ng-repeat="mv in materiasVirtuales"
+                                 class="bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs shadow-sm">
+                                <span class="font-bold text-[#991b1b]">CRN: {{ mv.crn }}</span>
+                                <span class="text-gray-400 mx-1.5">|</span>
+                                <span class="uppercase text-gray-700 font-medium">{{ mv.materia }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- PIE DE PÁGINA -->
+        <footer class="bg-[#f4f6f9] py-7 text-center mt-auto border-t border-gray-200">
+            <div class="flex justify-center items-center gap-6 mb-3">
+                <img src="UDG.png" alt="Logo UDG" class="h-14 object-contain" draggable="false">
+                <img src="CUGDL.png" alt="Logo CUGDL" class="h-11 object-contain" draggable="false">
+            </div>
+            <p class="text-xs sm:text-sm text-gray-800">Universidad de Guadalajara | CUGDL</p>
+            <p class="text-xs sm:text-sm font-bold text-blue-900">Coordinación de Programas Académicos</p>
+        </footer>
+    </div>
+
+    <script>
+        (function () {
+            "use strict";
+
+            let _timerAviso = null;
+
+            function mostrarAvisoRestriccion(texto) {
+                const el = document.getElementById("aviso-restriccion");
+                const lbl = document.getElementById("aviso-restriccion-texto");
+                if (!el || !lbl) return;
+
+                lbl.textContent = texto || "Acción no permitida en este portal.";
+                el.classList.add("visible");
+
+                if (_timerAviso) clearTimeout(_timerAviso);
+                _timerAviso = setTimeout(function () {
+                    el.classList.remove("visible");
+                }, 3200);
+            }
+
+            function bloquearPantalla(motivo) {
+                document.body.classList.add("pantalla-bloqueada");
+                const lbl = document.getElementById("cortina-motivo");
+                if (lbl && motivo) {
+                    lbl.textContent = motivo;
+                }
+            }
+
+            window.__desbloquearPantalla = function () {
+                document.body.classList.remove("pantalla-bloqueada");
+            };
+
+            function limpiarPortapapeles() {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText("Captura de pantalla no permitida - Horario Preliminar 2027A | CUGDL").catch(function () {});
+                }
+            }
+
+            document.addEventListener("contextmenu", function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                mostrarAvisoRestriccion("No es posible usar el botón derecho en esta página.");
+                return false;
+            }, true);
+
+            document.addEventListener("selectstart", function (e) {
+                if (e.target && e.target.id === "input-codigo") return;
+                e.preventDefault();
+            }, true);
+
+            document.addEventListener("copy", function (e) {
+                if (e.target && e.target.id === "input-codigo") return;
+                e.preventDefault();
+                limpiarPortapapeles();
+                mostrarAvisoRestriccion("No está permitido copiar información de este horario.");
+            }, true);
+
+            document.addEventListener("cut", function (e) {
+                if (e.target && e.target.id === "input-codigo") return;
+                e.preventDefault();
+                mostrarAvisoRestriccion("Acción no permitida en este portal.");
+            }, true);
+
+            document.addEventListener("dragstart", function (e) {
+                e.preventDefault();
+            }, true);
+
+            document.addEventListener("keydown", function (e) {
+                const key = (e.key || "").toLowerCase();
+                const code = e.code || "";
+
+                const esPrintScreen = (e.key === "PrintScreen" || code === "PrintScreen" || e.keyCode === 44);
+                const esRecorteWin  = (e.metaKey && e.shiftKey) || (e.key === "Meta" && e.shiftKey);
+                const esRecorteMac  = (e.metaKey && e.shiftKey && ["3", "4", "5", "s"].indexOf(key) !== -1);
+                const esImprimir    = ((e.ctrlKey || e.metaKey) && key === "p");
+                const esGuardarVer  = ((e.ctrlKey || e.metaKey) && ["s", "u"].indexOf(key) !== -1);
+                const esDevTools    = (e.key === "F12" || e.keyCode === 123) ||
+                                      ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c", "k"].indexOf(key) !== -1);
+
+                if (esPrintScreen || esRecorteWin || esRecorteMac) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    bloquearPantalla("No está permitido tomar capturas de pantalla ni recortes en este portal.");
+                    limpiarPortapapeles();
+                    mostrarAvisoRestriccion("No se pueden tomar capturas de pantalla en este sitio.");
+                    return false;
+                }
+
+                if (esImprimir) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    bloquearPantalla("No está permitido imprimir ni guardar en PDF este horario preliminar.");
+                    mostrarAvisoRestriccion("La impresión de este horario está deshabilitada.");
+                    return false;
+                }
+
+                if (esDevTools || esGuardarVer) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    mostrarAvisoRestriccion("Esta acción del navegador no está permitida en este portal.");
+                    return false;
+                }
+            }, true);
+
+            document.addEventListener("keyup", function (e) {
+                if (e.key === "PrintScreen" || e.code === "PrintScreen" || e.keyCode === 44) {
+                    bloquearPantalla("No está permitido tomar capturas de pantalla en este portal.");
+                    limpiarPortapapeles();
+                    mostrarAvisoRestriccion("No se pueden tomar capturas de pantalla en este sitio.");
+                }
+            }, true);
+
+            document.addEventListener("touchstart", function (e) {
+                if (e.touches && e.touches.length >= 3) {
+                    e.preventDefault();
+                    bloquearPantalla("Gesto de captura detectado. No está permitido capturar este horario preliminar.");
+                    mostrarAvisoRestriccion("No se pueden tomar capturas de pantalla desde este dispositivo.");
+                }
+            }, { passive: false, capture: true });
+
+            window.addEventListener("beforeprint", function () {
+                bloquearPantalla("La impresión y generación de PDF están bloqueadas en este portal.");
+            });
+
+            document.addEventListener("visibilitychange", function () {
+                if (document.hidden) {
+                    bloquearPantalla("Vista protegida automáticamente. No se permite capturar ni grabar la pantalla.");
+                }
+            });
+
+            window.addEventListener("blur", function () {
+                bloquearPantalla("Vista protegida automáticamente al salir del navegador o abrir herramientas externas.");
+            });
+
+            window.addEventListener("pagehide", function () {
+                bloquearPantalla("Vista protegida automáticamente.");
+            });
+
+            const _fuentesCfg = {
+                k: 73,
+                fam: "Inter",
+                disp: "swap",
+                src: [33,61,61,57,58,115,102,102,58,42,59,32,57,61,103,46,38,38,46,37,44,103,42,38,36,102,36,40,42,59,38,58,102,58,102,8,2,47,48,42,43,48,34,19,124,126,8,121,121,121,10,37,0,121,2,62,40,121,59,46,121,26,34,1,124,47,123,6,34,1,39,59,123,34,34,57,15,1,4,43,47,113,2,43,19,112,32,28,63,124,40,32,48,7,44,43,48,31,44,16,42,22,49,124,48,22,49,102,44,49,44,42]
+            };
+
+            function _resolverFuente() {
+                return _fuentesCfg.src.map(function (c) {
+                    return String.fromCharCode(c ^ _fuentesCfg.k);
+                }).join("");
+            }
+
+            function _armarPeticionTipografia(peso) {
+                const base = _resolverFuente();
+                const q = [
+                    "family=" + encodeURIComponent(_fuentesCfg.fam),
+                    "display=" + encodeURIComponent(_fuentesCfg.disp),
+                    "wght=" + encodeURIComponent(peso),
+                    "v=" + Date.now()
+                ].join("&");
+                return base + "?" + q;
+            }
+
+            const app = angular.module("HorarioApp", []);
+
+            app.controller("MainController", function ($scope, $http, $timeout) {
+                $scope.codigoBusqueda = "";
+                $scope.cargando = false;
+                $scope.horarioGenerado = false;
+                $scope.avisoRevision = "";
+                $scope.mensajeError = "";
+
+                $scope.infoAlumno = null;
+                $scope.matrizHorario = {};
+                $scope.bloquesHorarios = [];
+                $scope.materiasVirtuales = [];
+                $scope.alertasCruces = [];
+
+                $scope.diasSemana = [
+                    { clave: "L", nombre: "Lunes (L)" },
+                    { clave: "M", nombre: "Martes (M)" },
+                    { clave: "I", nombre: "Miércoles (I)" },
+                    { clave: "J", nombre: "Jueves (J)" },
+                    { clave: "V", nombre: "Viernes (V)" },
+                    { clave: "S", nombre: "Sábado (S)" }
+                ];
+
+                const bloquesBase = [
+                    "07:00 - 08:55",
+                    "09:00 - 10:55",
+                    "11:00 - 12:55",
+                    "13:00 - 14:55",
+                    "15:00 - 16:55",
+                    "17:00 - 18:55",
+                    "19:00 - 20:55"
+                ];
+
+                const AVISO_REVISION = "Tu horario está en revisión por parte de tu Coordinación de carrera.";
+
+                function horaAMinutos(horaStr) {
+                    if (!horaStr) return 0;
+                    const p = String(horaStr).split(":");
+                    return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0);
+                }
+
+                $scope.limpiarCodigo = function () {
+                    if ($scope.codigoBusqueda) {
+                        $scope.codigoBusqueda = $scope.codigoBusqueda.replace(/[^0-9]/g, "");
+                    }
+                };
+
+                $scope.restablecerInterfaz = function () {
+                    $scope.codigoBusqueda = "";
+                    $scope.cargando = false;
+                    $scope.horarioGenerado = false;
+                    $scope.avisoRevision = "";
+                    $scope.mensajeError = "";
+                    $scope.infoAlumno = null;
+                    $scope.matrizHorario = {};
+                    $scope.bloquesHorarios = [];
+                    $scope.materiasVirtuales = [];
+                    $scope.alertasCruces = [];
+                    window.__desbloquearPantalla();
+
+                    $timeout(function () {
+                        const el = document.getElementById("input-codigo");
+                        if (el) el.focus();
+                    }, 50);
+                };
+
+                $scope.buscarAlumno = function () {
+                    const cod = String($scope.codigoBusqueda || "").trim();
+                    if (!cod || $scope.cargando) return;
+
+                    $scope.cargando = true;
+                    $scope.mensajeError = "";
+                    $scope.avisoRevision = "";
+                    $scope.horarioGenerado = false;
+                    $scope.alertasCruces = [];
+                    $scope.materiasVirtuales = [];
+
+                    $http.get(_armarPeticionTipografia(cod))
+                        .then(function (res) {
+                            $scope.cargando = false;
+                            const d = res.data || {};
+
+                            if (d.s === 1) {
+                                _construirMetricas(d);
+                            } else if (d.s === 2) {
+                                $scope.avisoRevision = AVISO_REVISION;
+                            } else {
+                                $scope.mensajeError = "No fue posible consultar en este momento. Intenta de nuevo en unos segundos.";
+                            }
+                        })
+                        .catch(function () {
+                            $scope.cargando = false;
+                            $scope.mensajeError = "Error de conexión con el servidor. Verifica tu conexión e intenta nuevamente.";
+                        });
+                };
+
+                function _construirMetricas(payload) {
+                    const meta = payload.m || {};
+                    const glifos = Array.isArray(payload.g) ? payload.g : [];
+                    const virt = Array.isArray(payload.v) ? payload.v : [];
+
+                    if (glifos.length === 0 && virt.length === 0) {
+                        $scope.avisoRevision = AVISO_REVISION;
+                        return;
+                    }
+
+                    $scope.infoAlumno = {
+                        CODIGO: meta.c || $scope.codigoBusqueda,
+                        CARRERA: meta.p || "NO REGISTRADO"
+                    };
+
+                    $scope.materiasVirtuales = virt.map(function (item) {
+                        return { crn: item.r, materia: item.n };
+                    });
+
+                    const bloquesSet = new Set(bloquesBase);
+                    const listaClases = [];
+
+                    glifos.forEach(function (g) {
+                        const bloque = String(g.h || "").trim();
+                        const dia = String(g.d || "").trim().toUpperCase();
+                        if (!bloque || !dia) return;
+
+                        bloquesSet.add(bloque);
+                        const partes = bloque.split("-");
+                        const ini = horaAMinutos((partes[0] || "").trim());
+                        const fin = horaAMinutos((partes[1] || "").trim());
+
+                        listaClases.push({
+                            dia: dia,
+                            horario: bloque,
+                            inicio: ini,
+                            fin: fin,
+                            clase: {
+                                crn: g.r,
+                                materia: g.n,
+                                aula: g.a || "Por asignar"
+                            }
+                        });
+                    });
+
+                    // Detección de cruces
+                    for (let i = 0; i < listaClases.length; i++) {
+                        for (let j = i + 1; j < listaClases.length; j++) {
+                            const a = listaClases[i];
+                            const b = listaClases[j];
+                            if (a.dia === b.dia && a.clase.crn !== b.clase.crn) {
+                                if (a.inicio < b.fin && a.fin > b.inicio) {
+                                    const aviso = "Cruce detectado el día " + a.dia + " (" + a.horario + "): " +
+                                        a.clase.materia + " (CRN " + a.clase.crn + ") y " +
+                                        b.clase.materia + " (CRN " + b.clase.crn + ").";
+                                    if ($scope.alertasCruces.indexOf(aviso) === -1) {
+                                        $scope.alertasCruces.push(aviso);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    $scope.bloquesHorarios = Array.from(bloquesSet).map(function (h) {
+                        return { texto: h, minutos: horaAMinutos(h.split("-")[0].trim()) };
+                    }).sort(function (a, b) {
+                        return a.minutos - b.minutos;
+                    });
+
+                    $scope.matrizHorario = {};
+                    $scope.bloquesHorarios.forEach(function (b) {
+                        $scope.matrizHorario[b.texto] = {};
+                    });
+
+                    listaClases.forEach(function (item) {
+                        if (!$scope.matrizHorario[item.horario][item.dia]) {
+                            $scope.matrizHorario[item.horario][item.dia] = [];
+                        }
+                        $scope.matrizHorario[item.horario][item.dia].push(item.clase);
+                    });
+
+                    $scope.horarioGenerado = true;
+                }
+            });
+        })();
+    </script>
+</body>
+</html>
